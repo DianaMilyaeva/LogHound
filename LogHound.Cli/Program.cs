@@ -9,6 +9,7 @@ if (args.Length == 0)
 var codes = new HashSet<int> { 401 };
 int threshold = 5;
 int window = 60;
+string? reportPath = null;
 
 for (int i = 1; i < args.Length; i += 2)
 {
@@ -50,6 +51,10 @@ for (int i = 1; i < args.Length; i += 2)
                 Console.Error.WriteLine("Значение --window должно быть целым числом секунд.");
                 return 1;
             }
+            break;
+
+        case "--report":
+            reportPath = value;
             break;
 
         default:
@@ -101,5 +106,23 @@ var findings = detector.Detect(entries, codes, threshold, TimeSpan.FromSeconds(w
 Console.WriteLine("IP\tCount\tFirst\tLast");
 foreach (Finding finding in findings)
     Console.WriteLine($"{finding.Ip}\t{finding.Count}\t{finding.First:O}\t{finding.Last:O}");
+
+if (reportPath != null)
+{
+    try
+    {
+        using var writer = new StreamWriter(reportPath);
+        writer.WriteLine("ip,count,first,last");
+        foreach (Finding finding in findings)
+            writer.WriteLine(FormattableString.Invariant(
+                $"{finding.Ip},{finding.Count},{finding.First:O},{finding.Last:O}"));
+    }
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+        or ArgumentException or NotSupportedException)
+    {
+        Console.Error.WriteLine($"Не удалось записать отчёт: {reportPath}");
+        return 1;
+    }
+}
 
 return 0;
