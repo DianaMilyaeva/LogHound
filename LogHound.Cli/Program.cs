@@ -6,6 +6,58 @@ if (args.Length == 0)
     return 1;
 }
 
+var codes = new HashSet<int> { 401 };
+int threshold = 5;
+int window = 60;
+
+for (int i = 1; i < args.Length; i += 2)
+{
+    string option = args[i];
+    if (i + 1 >= args.Length)
+    {
+        Console.Error.WriteLine($"Укажите значение параметра {option}.");
+        return 1;
+    }
+
+    string value = args[i + 1];
+    switch (option)
+    {
+        case "--codes":
+            codes.Clear();
+            foreach (string codeText in value.Split(','))
+            {
+                if (!int.TryParse(codeText, out int code))
+                {
+                    Console.Error.WriteLine("Значение --codes должно содержать целые числа через запятую.");
+                    return 1;
+                }
+
+                codes.Add(code);
+            }
+            break;
+
+        case "--threshold":
+            if (!int.TryParse(value, out threshold) || threshold < 1)
+            {
+                Console.Error.WriteLine("Значение --threshold должно быть целым числом не меньше 1.");
+                return 1;
+            }
+            break;
+
+        case "--window":
+            if (!int.TryParse(value, out window))
+            {
+                Console.Error.WriteLine("Значение --window должно быть целым числом секунд.");
+                return 1;
+            }
+            break;
+
+        default:
+            Console.Error.WriteLine($"Неизвестный параметр: {option}");
+            return 1;
+    }
+}
+
 string filePath = args[0];
 if (!File.Exists(filePath))
 {
@@ -14,7 +66,7 @@ if (!File.Exists(filePath))
 }
 
 int totalLines = 0;
-int parsedLines = 0;
+var entries = new List<LogEntry>();
 
 try
 {
@@ -22,8 +74,9 @@ try
     {
         totalLines++;
 
-        if (LogParser.Parse(line) != null)
-            parsedLines++;
+        LogEntry? entry = LogParser.Parse(line);
+        if (entry != null)
+            entries.Add(entry);
     }
 }
 catch (IOException)
@@ -38,8 +91,15 @@ catch (UnauthorizedAccessException)
 }
 
 Console.WriteLine($"Всего строк: {totalLines}");
-Console.WriteLine($"Разобрано: {parsedLines}");
-Console.WriteLine($"Не разобрано: {totalLines - parsedLines}");
+Console.WriteLine($"Разобрано: {entries.Count}");
+Console.WriteLine($"Не разобрано: {totalLines - entries.Count}");
 Console.WriteLine();
+
+var detector = new FailedRequestDetector();
+var findings = detector.Detect(entries, codes, threshold, TimeSpan.FromSeconds(window));
+
+Console.WriteLine("IP\tCount\tFirst\tLast");
+foreach (Finding finding in findings)
+    Console.WriteLine($"{finding.Ip}\t{finding.Count}\t{finding.First:O}\t{finding.Last:O}");
 
 return 0;
