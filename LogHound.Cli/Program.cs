@@ -1,4 +1,5 @@
-﻿using LogHound.Core;
+﻿using System.Text.Json;
+using LogHound.Core;
 
 if (args.Length == 0)
 {
@@ -7,6 +8,7 @@ if (args.Length == 0)
 }
 
 string mode = "failed";
+string format = "text";
 string codesText = "401";
 int threshold = 5;
 int window = 60;
@@ -31,6 +33,15 @@ for (int i = 1; i < args.Length; i += 2)
                 return 1;
             }
             mode = value;
+            break;
+
+        case "--format":
+            if (value is not ("text" or "json"))
+            {
+                Console.Error.WriteLine("Значение --format должно быть text или json.");
+                return 1;
+            }
+            format = value;
             break;
 
         case "--codes":
@@ -110,25 +121,37 @@ catch (UnauthorizedAccessException)
     return 1;
 }
 
-Console.WriteLine($"Всего строк: {totalLines}");
-Console.WriteLine($"Разобрано: {entries.Count}");
-Console.WriteLine($"Не разобрано: {totalLines - entries.Count}");
-Console.WriteLine();
-
 var timeWindow = TimeSpan.FromSeconds(window);
 var findings = mode == "scan"
     ? new ScanDetector().Detect(entries, threshold, timeWindow)
     : new FailedRequestDetector().Detect(entries, codes, threshold, timeWindow);
 
-if (findings.Count == 0)
+if (format == "json")
 {
-    Console.WriteLine("Подозрительной активности не найдено");
+    var options = new JsonSerializerOptions
+    {
+        IncludeFields = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+    Console.WriteLine(JsonSerializer.Serialize(findings, options));
 }
 else
 {
-    Console.WriteLine("IP\tCount\tFirst\tLast");
-    foreach (Finding finding in findings)
-        Console.WriteLine($"{finding.Ip}\t{finding.Count}\t{finding.First:O}\t{finding.Last:O}");
+    Console.WriteLine($"Всего строк: {totalLines}");
+    Console.WriteLine($"Разобрано: {entries.Count}");
+    Console.WriteLine($"Не разобрано: {totalLines - entries.Count}");
+    Console.WriteLine();
+
+    if (findings.Count == 0)
+    {
+        Console.WriteLine("Подозрительной активности не найдено");
+    }
+    else
+    {
+        Console.WriteLine("IP\tCount\tFirst\tLast");
+        foreach (Finding finding in findings)
+            Console.WriteLine($"{finding.Ip}\t{finding.Count}\t{finding.First:O}\t{finding.Last:O}");
+    }
 }
 
 if (reportPath != null)
