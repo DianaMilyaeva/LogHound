@@ -6,7 +6,8 @@ if (args.Length == 0)
     return 1;
 }
 
-var codes = new HashSet<int> { 401 };
+string mode = "failed";
+string codesText = "401";
 int threshold = 5;
 int window = 60;
 string? reportPath = null;
@@ -23,18 +24,17 @@ for (int i = 1; i < args.Length; i += 2)
     string value = args[i + 1];
     switch (option)
     {
-        case "--codes":
-            codes.Clear();
-            foreach (string codeText in value.Split(','))
+        case "--mode":
+            if (value is not ("failed" or "scan"))
             {
-                if (!int.TryParse(codeText, out int code))
-                {
-                    Console.Error.WriteLine("Значение --codes должно содержать целые числа через запятую.");
-                    return 1;
-                }
-
-                codes.Add(code);
+                Console.Error.WriteLine("Значение --mode должно быть failed или scan.");
+                return 1;
             }
+            mode = value;
+            break;
+
+        case "--codes":
+            codesText = value;
             break;
 
         case "--threshold":
@@ -60,6 +60,21 @@ for (int i = 1; i < args.Length; i += 2)
         default:
             Console.Error.WriteLine($"Неизвестный параметр: {option}");
             return 1;
+    }
+}
+
+var codes = new HashSet<int>();
+if (mode == "failed")
+{
+    foreach (string codeText in codesText.Split(','))
+    {
+        if (!int.TryParse(codeText, out int code))
+        {
+            Console.Error.WriteLine("Значение --codes должно содержать целые числа через запятую.");
+            return 1;
+        }
+
+        codes.Add(code);
     }
 }
 
@@ -100,12 +115,21 @@ Console.WriteLine($"Разобрано: {entries.Count}");
 Console.WriteLine($"Не разобрано: {totalLines - entries.Count}");
 Console.WriteLine();
 
-var detector = new FailedRequestDetector();
-var findings = detector.Detect(entries, codes, threshold, TimeSpan.FromSeconds(window));
+var timeWindow = TimeSpan.FromSeconds(window);
+var findings = mode == "scan"
+    ? new ScanDetector().Detect(entries, threshold, timeWindow)
+    : new FailedRequestDetector().Detect(entries, codes, threshold, timeWindow);
 
-Console.WriteLine("IP\tCount\tFirst\tLast");
-foreach (Finding finding in findings)
-    Console.WriteLine($"{finding.Ip}\t{finding.Count}\t{finding.First:O}\t{finding.Last:O}");
+if (findings.Count == 0)
+{
+    Console.WriteLine("Подозрительной активности не найдено");
+}
+else
+{
+    Console.WriteLine("IP\tCount\tFirst\tLast");
+    foreach (Finding finding in findings)
+        Console.WriteLine($"{finding.Ip}\t{finding.Count}\t{finding.First:O}\t{finding.Last:O}");
+}
 
 if (reportPath != null)
 {
